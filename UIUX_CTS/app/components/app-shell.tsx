@@ -1,9 +1,10 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { LayoutGrid, Users, Building2, PhoneCall, ClipboardList, Menu, ShieldCheck } from "lucide-react";
+import { LayoutGrid, Users, Building2, PhoneCall, ClipboardList, Menu, ShieldCheck, BarChart3, ShieldAlert, UserPlus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "../routes/__root";
+import { AddPatientModal } from "@/components/add-patient-modal";
 
 const nav = [
   { title: "Overview", to: "/", icon: LayoutGrid, exact: true },
@@ -11,69 +12,89 @@ const nav = [
   { title: "Care Assessment", to: "/care-assessment", icon: ClipboardList, exact: false },
   { title: "Appointments", to: "/follow-ups", icon: PhoneCall, exact: false },
   { title: "Providers", to: "/providers", icon: Building2, exact: false },
+  { title: "Analytics", to: "/analytics", icon: BarChart3, exact: false },
+  { title: "Safety Framework", to: "/safety", icon: ShieldAlert, exact: false },
 ] as const;
 
 const patientNav = [
   { title: "My Care (Patient View)", to: "/my-care", icon: ShieldCheck, exact: false },
 ] as const;
 
-function NavList({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
+function NavList({ onNavigate, onOpenAddPatient }: { onNavigate?: (() => void) | undefined; onOpenAddPatient?: () => void }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { role } = useAuth();
 
   return (
-    <nav className="flex flex-col gap-0.5">
-      {role === "CARE_MANAGER" && nav.map((item) => {
-        const active = item.exact ? pathname === item.to : pathname.startsWith(item.to);
-        return (
-          <Link
-            key={item.to}
-            to={item.to}
-            onClick={onNavigate}
-            className={cn(
-              "flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors",
-              active
-                ? "bg-accent font-medium text-accent-foreground"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground",
-            )}
+    <div className="flex flex-col gap-3">
+      {role === "CARE_MANAGER" && (
+        <div className="px-1">
+          <button
+            type="button"
+            onClick={() => {
+              if (onNavigate) onNavigate();
+              if (onOpenAddPatient) onOpenAddPatient();
+            }}
+            className="w-full flex items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90 transition-all cursor-pointer group"
           >
-            <item.icon className="size-4" strokeWidth={1.75} />
-            {item.title}
-          </Link>
-        );
-      })}
-
-      {role === "PATIENT" && (
-        <>
-          <div className="mt-4 mb-2 px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-            Patient Portal
-          </div>
-          {patientNav.map((item) => {
-            const active = item.exact ? pathname === item.to : pathname.startsWith(item.to);
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                onClick={onNavigate}
-                className={cn(
-                  "flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors",
-                  active
-                    ? "bg-primary/10 font-medium text-primary"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
-              >
-                <item.icon className="size-4" strokeWidth={1.75} />
-                {item.title}
-              </Link>
-            );
-          })}
-        </>
+            <UserPlus className="size-3.5 transition-transform group-hover:scale-110" />
+            <span>Add New Patient</span>
+          </button>
+        </div>
       )}
-    </nav>
+
+      <nav className="flex flex-col gap-0.5">
+        {role === "CARE_MANAGER" && nav.map((item) => {
+          const active = item.exact ? pathname === item.to : pathname.startsWith(item.to);
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              onClick={onNavigate}
+              className={cn(
+                "flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors",
+                active
+                  ? "bg-accent font-medium text-accent-foreground"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+            >
+              <item.icon className="size-4" strokeWidth={1.75} />
+              {item.title}
+            </Link>
+          );
+        })}
+
+        {role === "PATIENT" && (
+          <>
+            <div className="mt-4 mb-2 px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Patient Portal
+            </div>
+            {patientNav.map((item) => {
+              const active = item.exact ? pathname === item.to : pathname.startsWith(item.to);
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  onClick={onNavigate}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors",
+                    active
+                      ? "bg-primary/10 font-medium text-primary"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  <item.icon className="size-4" strokeWidth={1.75} />
+                  {item.title}
+                </Link>
+              );
+            })}
+          </>
+        )}
+      </nav>
+    </div>
   );
 }
 
-function SidebarInner({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
+function SidebarInner({ onNavigate, onOpenAddPatient }: { onNavigate?: (() => void) | undefined; onOpenAddPatient?: () => void }) {
   const { role } = useAuth();
   
   const handleLogout = async () => {
@@ -90,12 +111,12 @@ function SidebarInner({ onNavigate }: { onNavigate?: (() => void) | undefined })
 
   return (
     <div className="flex h-full flex-col justify-between px-4 py-6">
-      <div className="space-y-8">
+      <div className="space-y-6">
         <Link to="/" onClick={onNavigate} className="flex items-center gap-2 px-3">
           <span className="size-2.5 rounded-full bg-primary" />
           <span className="text-sm font-semibold tracking-tight">CarePath</span>
         </Link>
-        <NavList onNavigate={onNavigate} />
+        <NavList onNavigate={onNavigate} onOpenAddPatient={onOpenAddPatient} />
       </div>
 
       <div className="flex flex-col gap-3 border-t border-border px-3 pt-4">
@@ -133,11 +154,17 @@ function SidebarInner({ onNavigate }: { onNavigate?: (() => void) | undefined })
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [addPatientOpen, setAddPatientOpen] = useState(false);
 
   return (
     <div className="min-h-screen bg-background">
+      <AddPatientModal 
+        open={addPatientOpen} 
+        onOpenChange={setAddPatientOpen} 
+      />
+
       <aside className="fixed inset-y-0 left-0 hidden w-60 border-r border-border bg-card md:block">
-        <SidebarInner />
+        <SidebarInner onOpenAddPatient={() => setAddPatientOpen(true)} />
       </aside>
 
       <div className="md:pl-60">
@@ -153,7 +180,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
         {open ? (
           <div className="border-b border-border bg-card md:hidden">
-            <SidebarInner onNavigate={() => setOpen(false)} />
+            <SidebarInner 
+              onNavigate={() => setOpen(false)} 
+              onOpenAddPatient={() => setAddPatientOpen(true)} 
+            />
           </div>
         ) : null}
 
@@ -163,11 +193,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-export function PageHeader({ title, subtitle }: { title: string; subtitle: string }) {
+export function PageHeader({ title, subtitle, actions }: { title: string; subtitle: string; actions?: ReactNode }) {
   return (
-    <div className="mb-10">
-      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-      <p className="mt-1.5 text-sm text-muted-foreground">{subtitle}</p>
+    <div className="mb-10 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <p className="mt-1.5 text-sm text-muted-foreground">{subtitle}</p>
+      </div>
+      {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
     </div>
   );
 }

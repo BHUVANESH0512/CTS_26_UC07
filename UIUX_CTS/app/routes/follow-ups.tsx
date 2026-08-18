@@ -1,19 +1,24 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { AppShell, PageHeader, SafetyNote } from "@/components/app-shell";
-import { SAFETY_NOTE } from "@/lib/mock-data";
-import { useAuth } from "./__root";
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+import { useAuth } from "./__root";
 
 export const Route = createFileRoute("/follow-ups")({
   head: () => ({ meta: [{ title: "Appointments & Follow-ups — CarePath" }] }),
   component: AppointmentsPage,
 });
 
+const STATUS_FILTERS = ["All", "Scheduled", "Rescheduled", "Completed", "No-Show", "Cancelled"] as const;
+
 function AppointmentsPage() {
   const { session } = useAuth();
   const [appointments, setAppointments] = useState<any[]>([]);
+  const [activeFilter, setActiveFilter] = useState<string>("All");
   const [loading, setLoading] = useState(true);
 
   // Modal states
@@ -21,20 +26,33 @@ function AppointmentsPage() {
   const [cancelAppt, setCancelAppt] = useState<any>(null);
   const [newDate, setNewDate] = useState("");
   const [newTime, setNewTime] = useState("");
-  const [reason, setReason] = useState("");
 
   const fetchAppointments = async () => {
     setLoading(true);
     try {
-      const response = await fetch(`/api/appointments`, {
-        headers: { 'Authorization': `Bearer ${session?.access_token}` }
+      const token = session?.access_token || "mock-token-123";
+      const res = await fetch('/api/appointments', {
+        headers: { 'Authorization': `Bearer ${token}` }
       });
-      if (response.ok) setAppointments(await response.json());
-    } catch (e) { console.error(e); } 
-    finally { setLoading(false); }
+      if (res.ok) {
+        const text = await res.text();
+        const data = text ? JSON.parse(text) : [];
+        setAppointments(data);
+      }
+    } catch (e) {
+      console.warn("Appointments fetch error:", e);
+    } finally {
+      setLoading(false);
+    }
   };
 
-  useEffect(() => { if (session?.access_token) fetchAppointments(); }, [session]);
+  useEffect(() => {
+    fetchAppointments();
+  }, [session]);
+
+  const filteredAppointments = activeFilter === "All"
+    ? appointments
+    : appointments.filter(a => a.status === activeFilter);
 
   const handleStatusChange = (appt: any, e: React.ChangeEvent<HTMLSelectElement>) => {
     const val = e.target.value;
@@ -42,71 +60,107 @@ function AppointmentsPage() {
       setRescheduleAppt(appt);
       setNewDate(appt.appointment_date);
       setNewTime(appt.appointment_time);
-      e.target.value = appt.status; // Reset select visually
+      e.target.value = appt.status;
     } else if (val === "Cancel") {
       setCancelAppt(appt);
-      e.target.value = appt.status; // Reset
+      e.target.value = appt.status;
     } else if (val === "Completed" || val === "No-Show") {
-      updateApptStatus(appt.appointment_id, val);
+      updateStatus(appt.appointment_id, val);
     }
   };
 
-  const updateApptStatus = async (apptId: string, newStatus: string, date?: string, time?: string) => {
+  const updateStatus = async (apptId: string, status: string, date?: string, time?: string) => {
     try {
-      const body: any = { status: newStatus };
-      if (date && time) { body.appointment_date = date; body.appointment_time = time; }
-      
+      const token = session?.access_token || "mock-token-123";
+      const body: any = { status };
+      if (date && time) {
+        body.appointment_date = date;
+        body.appointment_time = time;
+      }
       await fetch(`/api/appointments/${apptId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify(body)
       });
+      toast.success(`Appointment status updated to ${status}`);
       fetchAppointments();
-    } catch(e) { console.error(e); }
+    } catch (e) {
+      toast.error("Failed to update status");
+    }
   };
 
   const confirmReschedule = async () => {
-    if (!newDate || !newTime) return alert("Date and time are required.");
-    await updateApptStatus(rescheduleAppt.appointment_id, "Rescheduled", newDate, newTime);
+    if (!newDate || !newTime) {
+      toast.error("Date and time are required.");
+      return;
+    }
+    await updateStatus(rescheduleAppt.appointment_id, "Rescheduled", newDate, newTime);
     setRescheduleAppt(null);
   };
 
   const confirmCancel = async () => {
-    await updateApptStatus(cancelAppt.appointment_id, "Cancelled");
+    await updateStatus(cancelAppt.appointment_id, "Cancelled");
     setCancelAppt(null);
   };
 
+  // Count badges
+  const counts: Record<string, number> = { All: appointments.length };
+  STATUS_FILTERS.forEach(s => { if (s !== "All") counts[s] = appointments.filter(a => a.status === s).length; });
+
   return (
     <AppShell>
+      <Breadcrumbs items={[
+        { label: "Dashboard", to: "/" },
+        { label: "Appointments & Follow-ups" },
+      ]} />
       <PageHeader
         title="Appointments & Follow-ups"
         subtitle="Manage scheduled care, monitor outcomes, and track follow-up compliance."
       />
 
+      {/* Status Filter Tabs */}
+      <div className="mb-6 flex flex-wrap gap-1.5">
+        {STATUS_FILTERS.map((status) => (
+          <button
+            key={status}
+            onClick={() => setActiveFilter(status)}
+            className={cn(
+              "rounded-full border px-3 py-1 text-xs transition-colors",
+              activeFilter === status
+                ? "border-primary/30 bg-primary/10 text-primary font-medium"
+                : "border-border text-muted-foreground hover:bg-muted"
+            )}
+          >
+            {status}
+            <span className="ml-1.5 text-[10px] opacity-70">({counts[status] || 0})</span>
+          </button>
+        ))}
+      </div>
+
       <div className="overflow-x-auto rounded-xl border border-border bg-card">
         {loading ? (
-          <div className="p-8 text-center text-muted-foreground text-sm">Loading appointments...</div>
-        ) : appointments.length === 0 ? (
-          <div className="p-8 text-center text-muted-foreground text-sm">No appointments found.</div>
+          <div className="p-8 text-center text-muted-foreground text-sm animate-pulse">Loading appointments...</div>
+        ) : filteredAppointments.length === 0 ? (
+          <div className="p-8 text-center text-muted-foreground text-sm">No appointments match this filter.</div>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs font-medium text-muted-foreground bg-muted/20">
                 <th className="px-5 py-3.5">Patient</th>
-                <th className="px-5 py-3.5">Provider / Hospital</th>
+                <th className="px-5 py-3.5">Provider / Specialty</th>
                 <th className="px-5 py-3.5">Date & Time</th>
                 <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {appointments.map((a, idx) => (
+              {filteredAppointments.map((a, idx) => (
                 <tr key={`${a.appointment_id}-${idx}`} className="hover:bg-muted/40 transition-colors">
                   <td className="px-5 py-4">
-                    <Link to={`/patients/${a.patient_id}`} className="font-medium text-primary hover:underline block">
-                      Patient {a.patient_id.substring(0, 8)}
+                    <Link to={`/patients/${a.patient_id}`} className="font-medium text-primary hover:underline block font-mono text-xs">
+                      {a.patient_id.substring(0, 16)}...
                     </Link>
-                    <span className="text-xs text-muted-foreground">ID: {a.patient_id}</span>
+                    <span className="text-xs text-muted-foreground">{a.encounter_id ? `Enc: ${a.encounter_id.substring(0, 10)}...` : ""}</span>
                   </td>
                   <td className="px-5 py-4">
                     <div className="font-medium text-foreground">{a.provider_name}</div>
@@ -126,17 +180,19 @@ function AppointmentsPage() {
                     </span>
                   </td>
                   <td className="px-5 py-4">
-                    <select 
-                      onChange={(e) => handleStatusChange(a, e)} 
-                      value={a.status} 
-                      className="flex h-8 w-full max-w-[140px] rounded-md border border-input bg-background px-2 text-xs shadow-sm"
-                    >
-                      <option value="Scheduled">Scheduled</option>
-                      <option value="Completed">Mark Completed</option>
-                      <option value="No-Show">Mark No-Show</option>
-                      <option value="Cancel">Cancel</option>
-                      <option value="Reschedule">Reschedule</option>
-                    </select>
+                    {(a.status === "Scheduled" || a.status === "Rescheduled") && (
+                      <select 
+                        onChange={(e) => handleStatusChange(a, e)} 
+                        value={a.status} 
+                        className="flex h-8 w-full max-w-[140px] rounded-md border border-input bg-background px-2 text-xs shadow-sm"
+                      >
+                        <option value="Scheduled">Scheduled</option>
+                        <option value="Completed">Mark Completed</option>
+                        <option value="No-Show">Mark No-Show</option>
+                        <option value="Cancel">Cancel</option>
+                        <option value="Reschedule">Reschedule</option>
+                      </select>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -159,10 +215,6 @@ function AppointmentsPage() {
               <div>
                 <label className="text-xs font-medium mb-1 block">New Time</label>
                 <Input type="time" value={newTime} onChange={e => setNewTime(e.target.value)} />
-              </div>
-              <div>
-                <label className="text-xs font-medium mb-1 block">Reason (Optional)</label>
-                <Input type="text" placeholder="e.g., Patient requested..." value={reason} onChange={e => setReason(e.target.value)} />
               </div>
             </div>
             <div className="flex justify-end gap-2">
@@ -189,6 +241,9 @@ function AppointmentsPage() {
         </div>
       )}
 
+      <div className="mt-8">
+        <SafetyNote text="This recommendation is based on historical utilization and does not determine whether a current condition is an emergency. If you are experiencing severe or life-threatening symptoms, seek emergency care." />
+      </div>
     </AppShell>
   );
 }

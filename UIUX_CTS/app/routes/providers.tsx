@@ -1,10 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { AppShell, PageHeader, SafetyNote } from "@/components/app-shell";
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import { SAFETY_NOTE, type CareType } from "@/lib/mock-data";
-import { useAuth } from "./__root";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { useAuth } from "./__root";
 
 type ProviderSearch = { care?: CareType | "All" };
 
@@ -34,7 +36,6 @@ export const Route = createFileRoute("/providers")({
 function ProvidersPage() {
   const { care = "All" } = Route.useSearch();
   const { session } = useAuth();
-  
   const [providers, setProviders] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -42,22 +43,22 @@ function ProvidersPage() {
   const limit = 10;
 
   useEffect(() => {
-    setPage(1); // Reset page on care type change
+    setPage(1);
   }, [care]);
 
   useEffect(() => {
     const fetchProviders = async () => {
       setLoading(true);
       try {
+        const token = session?.access_token || "mock-token-123";
         const response = await fetch(`/api/providers?page=${page}&limit=${limit}&care=${encodeURIComponent(care)}`, {
-          headers: {
-            'Authorization': `Bearer ${session?.access_token}`
-          }
+          headers: { 'Authorization': `Bearer ${token}` }
         });
         if (response.ok) {
-          const res = await response.json();
-          setProviders(res.data);
-          setTotal(res.total);
+          const text = await response.text();
+          const res = text ? JSON.parse(text) : {};
+          setProviders(res.data || []);
+          setTotal(res.total || 0);
         }
       } catch (e) {
         console.error("Failed to fetch providers:", e);
@@ -65,16 +66,17 @@ function ProvidersPage() {
         setLoading(false);
       }
     };
-    
-    if (session?.access_token) {
-      fetchProviders();
-    }
+    fetchProviders();
   }, [care, page, session]);
 
   const totalPages = Math.ceil(total / limit);
 
   return (
     <AppShell>
+      <Breadcrumbs items={[
+        { label: "Dashboard", to: "/" },
+        { label: "Providers" },
+      ]} />
       <PageHeader
         title="Providers"
         subtitle="Alternative care options available to patients in the service area."
@@ -85,12 +87,12 @@ function ProvidersPage() {
           <a
             key={t}
             href={t === "All" ? "/providers" : `/providers?care=${encodeURIComponent(t)}`}
-            className={
-              "rounded-full border px-3 py-1 text-xs transition-colors " +
-              (care === t
-                ? "border-primary/30 bg-primary/10 text-primary"
-                : "border-border text-muted-foreground hover:bg-muted")
-            }
+            className={cn(
+              "rounded-full border px-3 py-1 text-xs transition-colors",
+              care === t
+                ? "border-primary/30 bg-primary/10 text-primary font-medium"
+                : "border-border text-muted-foreground hover:bg-muted"
+            )}
           >
             {t}
           </a>
@@ -99,32 +101,28 @@ function ProvidersPage() {
 
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         {loading ? (
-          <div className="p-8 text-center text-muted-foreground">Loading providers...</div>
+          <div className="p-8 text-center text-muted-foreground animate-pulse">Loading provider directory...</div>
         ) : (
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-border text-left text-xs font-medium text-muted-foreground">
-                <th className="px-5 py-3.5 font-medium">Provider</th>
-                <th className="px-5 py-3.5 font-medium">Care type</th>
-                <th className="hidden px-5 py-3.5 font-medium md:table-cell">Location</th>
-                <th className="px-5 py-3.5 font-medium">Distance</th>
+              <tr className="border-b border-border text-left text-xs font-medium text-muted-foreground bg-muted/20">
+                <th className="px-5 py-3.5 font-medium">Provider Name</th>
+                <th className="px-5 py-3.5 font-medium">Specialty</th>
+                <th className="hidden px-5 py-3.5 font-medium md:table-cell">NPI / PAC ID</th>
+                <th className="px-5 py-3.5 font-medium">Quality Score</th>
                 <th className="hidden px-5 py-3.5 font-medium sm:table-cell">Availability</th>
               </tr>
             </thead>
-            <tbody>
-              {providers.length > 0 ? providers.map((p) => (
-                <tr key={p.id} className="border-b border-border last:border-0 hover:bg-muted/40">
-                  <td className="px-5 py-5 font-medium text-foreground">{p.name}</td>
-                  <td className="px-5 py-5 text-muted-foreground">{p.careType}</td>
-                  <td className="hidden px-5 py-5 text-muted-foreground md:table-cell">
-                    {p.location}
-                  </td>
-                  <td className="px-5 py-5 tabular-nums text-muted-foreground">
-                    {p.distanceMiles === 0 ? "Remote" : `${p.distanceMiles} mi`}
-                  </td>
-                  <td className="hidden px-5 py-5 text-muted-foreground sm:table-cell">
+            <tbody className="divide-y divide-border">
+              {providers.length > 0 ? providers.map((p, idx) => (
+                <tr key={p.NPI || p.PAC_ID || idx} className="hover:bg-muted/40 transition-colors">
+                  <td className="px-5 py-4 font-medium text-foreground">{p.Name}</td>
+                  <td className="px-5 py-4 text-muted-foreground">{p.Specialty}</td>
+                  <td className="hidden px-5 py-4 text-muted-foreground md:table-cell font-mono text-xs">{p.NPI || p.PAC_ID || "—"}</td>
+                  <td className="px-5 py-4 tabular-nums text-muted-foreground font-medium">{p.Norm_Quality ?? "—"}</td>
+                  <td className="hidden px-5 py-4 text-muted-foreground sm:table-cell">
                     <span className="inline-flex items-center rounded-full border border-green-200 bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700">
-                      {p.availability}
+                      In-Network
                     </span>
                   </td>
                 </tr>
